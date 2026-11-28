@@ -17,6 +17,8 @@
 
 ## updated on 22 Dec 2024 to include cormorants and Table 2
 
+## updated on 28 Nov 2026 to include captain ID as anonymized random factor for GLM analysis
+
 
 ### Load libraries
 library(ggplot2)
@@ -45,7 +47,17 @@ try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS
 # Read the data from sheets in Excel file - stripping Lithuanian header in second row
 tripcols <- as.character(read_excel("data/2019-2024 all trials final table.xlsx", sheet="tbl_trip", n_max = 1, col_names = FALSE))
 trips <- read_excel("data/2019-2024 all trials final table.xlsx", sheet="tbl_trip", skip=3, col_names = tripcols)
+
+table(trips$Vessel_ID, trips$Captain)  ## some captains use >1 boat, so we take captain as random effect
+CAPT_ID<-trips %>% group_by(Captain) %>%
+  summarise(N=length(unique(Trip_ID))) %>%
+  arrange(desc(N)) %>%
+  mutate(CAPT_ID=seq_along(N)) %>%
+  mutate(CAPT_ID=if_else(N<5,7,CAPT_ID)) ## lump 4 captains with 5 or fewer trips as one group for random effects of 'other captains'
+trips <- trips %>%
+  left_join(CAPT_ID, by="Captain")
 head(trips)
+
 setcols <- as.character(read_excel("data/2019-2024 all trials final table.xlsx", sheet="tbl_set", n_max = 1, col_names = FALSE))
 setcols[c(4:5)]<-c("TrialType3hSS","TrialType2hSS")
 sets <- read_excel("data/2019-2024 all trials final table.xlsx", sheet="tbl_set", skip=3, col_names = setcols[1:33])
@@ -171,7 +183,9 @@ head(alldata)
 #### SAVE DATA FOR ANALYSIS
 analysisdata<-alldata %>%
   select(Trip_ID,Set_ID,Trial_type_by_fishermen,Season,Month,Total_net_area, Hours_deployed, Fishing_depth,Effort, catch,bycatch, CPUE, BPUE,LTBPUE,SDBPUE,CORBPUE,SStrip,TLtrip,TrialType3hSS,TrialType2hSS,daylightTripoverlap,twilightTripoverlap,deplSSdiff,haulSRdiff) %>%
-  left_join(sets[,c(2,30)], by="Set_ID")
+  left_join(sets[,c(2,30)], by="Set_ID") %>%
+  left_join(trips[,c(1,12)], by="Trip_ID")   ## add the anonymized captain as ID for random effects
+
 saveRDS(analysisdata,"data/LIT_bycatch_data_formatted.rds")
 
 
