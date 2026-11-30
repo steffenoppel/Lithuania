@@ -3,61 +3,16 @@
 ### written by steffen.oppel@vogelwarte.ch
 ### ##################################################
 
-## goal: test whether kites and night fishing reduce seabird bycatch, using a GLMM
-## that respects the experimental design (2-4 sets per trip, treatments mostly
-## assigned WITHIN trips) and an error distribution chosen from the data.
-##
-## WHY A GLMM (and not the GLMs in LTU_bycatch_analysis_GLM_comparison.R):
-##  - sets from the same trip share weather, location, bird density and skipper,
-##    so they are not independent. Ignoring this inflates apparent overdispersion
-##    and zero-inflation and makes SEs too small/large depending on the term.
-##  - kites vary within trips for 269 of 274 trips, so a trip random intercept turns
-##    the analysis into an (approximately) paired comparison, which is the strongest
-##    inference the design allows.
-##  - in exploratory fits, adding (1|Trip_ID) reduced AIC by ~60 units relative to the
-##    equivalent NB GLM, and removed most of the "overdispersion" in the Poisson model.
-##
-## KNOWN DATA ISSUE - COMPLETE SEPARATION:
-##  - no bycatch was recorded in any of the 48 sets that were both night AND kite.
-##    A night*kite interaction is therefore not estimable by maximum likelihood
-##    (estimate -> -Inf, SE ~ 6000). We (a) test the interaction by likelihood ratio,
-##    (b) fit it with a weakly informative normal(0, 3) prior on fixed effects as a
-##    penalised check, and (c) use the additive model (night + kite) for inference,
-##    which estimates the combined effect as the product of the two effects.
-##
-## REQUIRES: glmmTMB >= 1.1.10 (for the 'priors' argument), DHARMa, emmeans, MASS, performance
-## NB: DHARMa's plotResiduals() may print harmless 'newton ... step failure' warnings (from qgam)
+## testing whether kites and night fishing reduce seabird bycatch and affect fish catch
+## error distribution chosen from the data to fit a GLMM with captain and season as random effects to account for repeated measurements
+## Trip_ID as random intercept does not work with night fishing because trips can not include night and other sets
+## KNOWN DATA ISSUE: no bycatch was recorded in any of the 48 sets that were both night AND kite.  A night*kite interaction is therefore not estimable by maximum likelihood
+## test the interaction by likelihood ratio, then fit it with a weakly informative normal(0, 3) prior on fixed effects as a penalised check, and use the additive model (night + kite) for inference
 
-
-# I've written a new script, LTU_bycatch_analysis_GLMM.R, and run it end to end on the current data. The model it picks is a negative binomial (NB2) GLMM with a random intercept for Trip_ID: bycatch ~ night + kite + scaled log(Effort) + (1|Trip_ID).
-
-# Why this model
-# The trip random effect matters most. There are 274 trips with 2–4 sets each, and in 269 of them kites were used in some sets and not others. The random effect therefore turns the analysis into a near-paired comparison. Adding it improves AIC by about 68 units over the same model without it. Much of the overdispersion and zero-inflation you saw in the plain GLMs comes from bycatch being concentrated in a few trips: only 45 of 274 trips had any bycatch.
-# How the error distribution is chosen. The script compares Poisson, NB2, NB1, zero-inflated Poisson, zero-inflated NB2, hurdle NB2 and a Poisson-lognormal model, all with the trip random effect. It keeps the lowest AIC among models that pass the DHARMa dispersion and uniformity tests. I didn't use AIC alone because the Poisson-lognormal has the lowest AIC (ΔAIC −21) but fails both the uniformity and zero tests: its per-observation random effect absorbs nearly everything. With the random effect in, the zero-inflated and hurdle models are not needed.
-# The night × kite interaction can't be estimated normally. None of the 48 sets that were both at night and with kites caught any birds, so the interaction estimate runs off to −17 with SE ≈ 6000. The likelihood ratio test gives p = 0.22, and refitting with a weakly informative normal(0, 3) prior gives an interaction of −1.6 ± 1.9. So the main model is additive: the combined effect is the night effect times the kite effect.
-# Season isn't needed (likelihood ratio test p = 0.94). An effort offset in place of the effort covariate gives almost the same AIC and is included as a sensitivity check.
-# Results (NB2 GLMM)
-# Effect	Bycatch reduction	95% CI	p
-# Kites	75%	53–87%	<0.001
-# Night setting	75%	1–94%	0.048
-# Kites + night	94%	70–99%	<0.001
-# Kites: the result is strong and stable across every model variant.
-# Night setting: the effect is just significant and imprecise. Night only varies within a trip for 56 trips, so the estimate relies mostly on comparing different trips. It is the result most sensitive to how the model is set up: p = 0.054 under the Poisson GLMM and 83% reduction with the effort offset.
-# Outputs
-# The script saves to output/GLMM_*:
-
-# the table comparing distributions
-# effect sizes
-# the sensitivity table and plot
-# DHARMa diagnostics
-# predicted bycatch per set, shown against the raw means
-# The predicted means are averaged over all sets, so they can be compared with the raw means and your bootstrap estimates. The "typical trip" predictions from emmeans are much lower and shouldn't be compared directly with them.
-
-# Things to know
-# R version workaround: your glmmTMB (1.1.15) needs R ≥ 4.4 for its summary() to work, and you're on R 4.3.2. I added a one-line fix at the top of the script so it runs.
-# Harmless warnings: DHARMa's residual plots print some "newton … step failure" warnings, which you can ignore.
-# Narrower confidence intervals than the bootstrap: the intervals on the predicted means only include uncertainty in the fixed effects. Resampling whole trips, as your bootstrap script does, would capture the full uncertainty.
-# Night definition: I kept the same night and kite definitions as your GLM script (night = TrialType2hSS). You could re-run it with the 3-hour night definition as a robustness check.
+# The script compares Poisson, NB2, NB1, zero-inflated Poisson, zero-inflated NB2, hurdle NB2 and a Poisson-lognormal model, all with captain and season random effects.
+# Assumptions are checked with DHARMa to test for dispersion and uniformity
+# With a random Trip_ID effect, the zero-inflated and hurdle models are not needed
+# Narrower confidence intervals than the bootstrap: the intervals on the predicted means only include uncertainty in the fixed effects
 
 
 ### Load libraries
@@ -71,21 +26,19 @@ library(emmeans)
 filter<-dplyr::filter
 select<-dplyr::select
 
-## glmmTMB >= 1.1.13 uses base R's `%||%`, which only exists from R 4.4.0 onwards.
-## On older R versions summary() fails with 'could not find function "%||%"'.
+## glmmTMB >= 1.1.13 uses base R's `%||%`, which only exists from R 4.4.0 onwards
 if (!exists("%||%", baseenv())) `%||%` <- function(a, b) if (is.null(a)) b else a
 
 
 
 # 1.    DATA IMPORT AND MANIPULATION -------------------------------
+# data have been prepared in 'LTU_bycatch_data_prep.r', where captains are assigned random numbers to preserve anonymity
 
 try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
 try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
-
 data<-readRDS("data/LIT_bycatch_data_formatted.rds")
 
-## same treatment definitions as in LTU_bycatch_analysis_GLM_comparison.R
-## night = set during darkness (2 hrs after sunset definition), kite = kite deployed
+## fix the data to have 4 factor level treatments using the night definition of 2 hrs after sunset definition
 data <- data %>%
   mutate(night = factor(if_else(TrialType2hSS=="Night",1,0)),
          kite  = factor(if_else(Trial_type_by_fishermen=="Kites",1,0)),
@@ -97,27 +50,27 @@ data <- data %>%
          Trip_ID = factor(Trip_ID),
          CAPT_ID = factor(CAPT_ID),
          Season  = factor(Season),
-         obs     = factor(seq_len(n())),             ## observation-level RE (Poisson-lognormal)
          logEffort = log(Effort),                     ## for offset sensitivity analysis
-         sc_logEffort = as.numeric(scale(log(Effort))) ## centred & scaled covariate
+         sc_logEffort = as.numeric(scale(log(Effort))) ## centred & scaled covariate of effort to help with numerical integration
   )
 
-## keep scaling constants so that predictions can be made at any effort
+## save the scaling constants so that predictions can be converted back into estimated bycatch at real effort levels
 logEffort_mean <- mean(log(data$Effort))
 logEffort_sd   <- sd(log(data$Effort))
 
 
 
-# 2.    EXPLORE DESIGN AND RESPONSE -------------------------------
+# 2.    EXPLORE DATA DISTRIBUTION AND SAMPLE SIZES -------------------------------
 
-## 2.1. replication and clustering -------
+## 2.1. clustering by captain and season -------
 table(data$CAPT_ID)                   ## number of sets per captain
-table(data$Season, data$CAPT_ID)
-table(data$treatment, data$CAPT_ID)
-table(data$Season, data$treatment)
+table(data$Season, data$CAPT_ID)  ## some captains only collaborated in some seasons
+table(data$treatment, data$CAPT_ID) ## most captains performed all treatments
+table(data$Season, data$treatment) ## all treatments occurred in all seasons
 
 
-## 2.2. bycatch by treatment - note zero bycatch in night_kite (complete separation) -------
+## 2.2. checking where bycatch occurs by treatment -------
+# raw data summary shows massive difference in mean bycatch per set - now we need to show that statistically
 data %>%
   group_by(treatment) %>%
   summarise(n_sets = n(),
@@ -125,18 +78,21 @@ data %>%
             total_bycatch = sum(bycatch),
             mean_bycatch = mean(bycatch))
 
-## 2.3. how clustered is bycatch among trips? -------
-trip_sums <- tapply(data$bycatch, data$Trip_ID, sum)
-cat("Trips with any bycatch:", sum(trip_sums > 0), "of", length(trip_sums), "\n")
-cat("Mean =", mean(data$bycatch), " Variance =", var(data$bycatch),
-    " Proportion zeros =", mean(data$bycatch == 0), "\n")
+# raw data summary shows little difference in fish catch
+data %>%
+  group_by(treatment) %>%
+  summarise(n_sets = n(),
+            mean_bycatch = mean(catch))
+
+## 2.3. how clustered is bycatch among captains? -------
+tapply(data$bycatch, data$CAPT_ID, sum)
+
 
 
 
 # 3.    SELECT ERROR DISTRIBUTION -------------------------------
-## All candidate models share the same fixed effects (additive treatment effects +
-## effort) and captain and season random intercepts, so only the error distribution differs.
-## Fixed-effect structure is examined afterwards (Section 4) with the chosen family.
+## All candidate models share the same fixed effects (additive treatment effects + effort) and captain and season random intercepts, so only the error distribution differs.
+## Fixed-effect structure is selected in Section 4 with the most supported distribution
 
 f_base <- bycatch ~ night + kite + offset(sc_logEffort) + (1|CAPT_ID) + (1|Season)
 
@@ -145,7 +101,7 @@ candidates <- list(
   Poisson       = glmmTMB(f_base, family = poisson,  data = data),
   NB2           = glmmTMB(f_base, family = nbinom2,  data = data),   ## variance = mu + mu^2/theta
   NB1           = glmmTMB(f_base, family = nbinom1,  data = data),   ## variance = mu * (1 + phi)
-  PoisLogNormal = glmmTMB(update(f_base, . ~ . + (1|obs)), family = poisson, data = data),
+  PoisLogNormal = glmmTMB(update(f_base, . ~ . + (1|Trip_ID)), family = poisson, data = data),  ## with additional trip level random effect
   ZIP           = glmmTMB(f_base, ziformula = ~1, family = poisson,  data = data),
   ZINB2         = glmmTMB(f_base, ziformula = ~1, family = nbinom2,  data = data),
   HurdleNB2     = glmmTMB(f_base, ziformula = ~1, family = truncated_nbinom2, data = data)
@@ -175,61 +131,42 @@ DIST_TABLE <- imap_dfr(candidates, diagnose) %>%
          passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
   arrange(AIC)
 DIST_TABLE
-fwrite(DIST_TABLE, "output/GLMM_distribution_comparison.csv")
+fwrite(DIST_TABLE, "output/GLMM_error_distribution_comparison.csv")
 
-
-## 3.2. choose the distribution -------
-## Rule: lowest AIC among models that converged and pass the DHARMa dispersion
-## and uniformity (KS) tests. AIC alone is NOT sufficient here: in exploratory runs
-## the Poisson-lognormal model had the lowest AIC, but its observation-level RE
-## (SD ~ 4.7) absorbs nearly all variation, and its residuals fail the uniformity
-## and zero tests, i.e. it overfits rather than describes the data better.
-## The no-RE GLM is a reference only and is excluded from selection.
-## Expected outcome with the 2019-2024 data: NB2 GLMM (Poisson GLMM ~7 AIC units worse).
-
-best_family <- DIST_TABLE %>%
-  filter(passes_checks, model != "NB2_GLM_noRE") %>%
-  slice_min(AIC, n = 1) %>%
-  pull(model)
-cat("Selected error distribution:", best_family, "\n")
-
-## inspect the residuals of the main contenders visually
+## inspect the residuals of the main contenders visually - only PoisLogNormal has no problems with dispersion tests
 for (nm in unique(c(best_family, "Poisson", "NB2", "PoisLogNormal"))) {
   plot(simulateResiduals(candidates[[nm]], n = 1000, seed = 1234), title = nm)
 }
 
-## helper: refit any formula with the selected family
-fit_best <- function(formula, ...) {
-  switch(best_family,
-         Poisson       = glmmTMB(formula, family = poisson, data = data, ...),
-         NB2           = glmmTMB(formula, family = nbinom2, data = data, ...),
-         NB1           = glmmTMB(formula, family = nbinom1, data = data, ...),
-         PoisLogNormal = glmmTMB(update(formula, . ~ . + (1|obs)), family = poisson, data = data, ...),
-         ZIP           = glmmTMB(formula, ziformula = ~1, family = poisson, data = data, ...),
-         ZINB2         = glmmTMB(formula, ziformula = ~1, family = nbinom2, data = data, ...),
-         HurdleNB2     = glmmTMB(formula, ziformula = ~1, family = truncated_nbinom2, data = data, ...))
-}
+
+## 3.2. choose the distribution -------
+## Rule: lowest AIC among models that converged and pass the DHARMa dispersion and uniformity (KS) tests. AIC alone is NOT sufficient here: in exploratory runs
+## Poisson-lognormal model has the lowest AIC, but its trip-level random effect absorbs nearly all variation, i.e. it overfits rather than describes the data better.
+
+DIST_TABLE %>%
+  filter(passes_checks, model != "NB2_GLM_noRE") %>%
+  arrange(AIC)
+
 
 
 
 # 4.    SELECT FIXED-EFFECT STRUCTURE -------------------------------
 
-m_add     <- fit_best(bycatch ~ night + kite + sc_logEffort  + (1|CAPT_ID) + (1|Season)
-m_int     <- fit_best(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID) + (1|Season)
-m_season  <- fit_best(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID)
-m_offset  <- fit_best(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID) + (1|Season)
+m_add     <- glmmTMB(bycatch ~ night + kite + sc_logEffort  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
+m_int     <- glmmTMB(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
+m_season  <- glmmTMB(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID) + (1|Trip_ID), family = poisson, data = data)
+m_offset  <- glmmTMB(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
 
-## 4.1. interaction: not estimable by ML (separation) - LRT and penalised fit -------
+## 4.1. interaction not estimable by ML (separation) - check whether it is much better than additive model (NO) -------
 summary(m_int)$coefficients$cond       ## night1:kite1 estimate ~ -17, SE in the 1000s
 anova(m_add, m_int)                    ## LRT for the interaction
 
-## weakly informative prior (normal(0,3) on log scale = 95% of mass within a
-## factor of ~360 up or down) regularises the separated term without dominating data
-m_int_prior <- fit_best(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season),
+## try a weakly informative prior to regularise the interaction term without dominating data
+m_int_prior <- glmmTMB(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season) + (1|Trip_ID),
+                        family = poisson, data = data,
                         priors = data.frame(prior = "normal(0,3)", class = "fixef"))
-summary(m_int_prior)$coefficients$cond
-## -> interaction is small relative to its uncertainty: no evidence that the
-##    combination differs from the product of the separate effects -> use additive model
+anova(m_add, m_int_prior)                    ## LRT for the interaction - not supported
+## no evidence that the combination differs from the product of the separate effects -> use additive model
 
 ## 4.2. season (4 levels, too few for a random effect -> fixed) -------
 anova(m_add, m_season)
