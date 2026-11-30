@@ -94,14 +94,14 @@ tapply(data$bycatch, data$CAPT_ID, sum)
 ## All candidate models share the same fixed effects (additive treatment effects + effort) and captain and season random intercepts, so only the error distribution differs.
 ## Fixed-effect structure is selected in Section 4 with the most supported distribution
 
-f_base <- bycatch ~ night + kite + offset(sc_logEffort) + (1|CAPT_ID) + (1|Season)
+f_base <- bycatch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season) #+ (1|Trip_ID)  a random trip effect obviates the need for zero-inflation but leads to overfitting
 
 candidates <- list(
   NB2_GLM_noRE  = glmmTMB(bycatch ~ night + kite + sc_logEffort, family = nbinom2, data = data),  ## reference: no captain random effect
   Poisson       = glmmTMB(f_base, family = poisson,  data = data),
   NB2           = glmmTMB(f_base, family = nbinom2,  data = data),   ## variance = mu + mu^2/theta
   NB1           = glmmTMB(f_base, family = nbinom1,  data = data),   ## variance = mu * (1 + phi)
-  PoisLogNormal = glmmTMB(update(f_base, . ~ . + (1|Trip_ID)), family = poisson, data = data),  ## with additional trip level random effect
+  PoisLogNormal = glmmTMB(f_base, family = poisson, data = data),  ## without trip level random effect
   ZIP           = glmmTMB(f_base, ziformula = ~1, family = poisson,  data = data),
   ZINB2         = glmmTMB(f_base, ziformula = ~1, family = nbinom2,  data = data),
   HurdleNB2     = glmmTMB(f_base, ziformula = ~1, family = truncated_nbinom2, data = data)
@@ -133,8 +133,8 @@ DIST_TABLE <- imap_dfr(candidates, diagnose) %>%
 DIST_TABLE
 fwrite(DIST_TABLE, "output/GLMM_error_distribution_comparison.csv")
 
-## inspect the residuals of the main contenders visually - only PoisLogNormal has no problems with dispersion tests
-for (nm in unique(c(best_family, "Poisson", "NB2", "PoisLogNormal"))) {
+## inspect the residuals of the main contenders visually - all pass
+for (nm in unique(c("NB2", "ZINB2", "NB1","NB2_GLM_noRE"))) {
   plot(simulateResiduals(candidates[[nm]], n = 1000, seed = 1234), title = nm)
 }
 
@@ -152,18 +152,18 @@ DIST_TABLE %>%
 
 # 4.    SELECT FIXED-EFFECT STRUCTURE -------------------------------
 
-m_add     <- glmmTMB(bycatch ~ night + kite + sc_logEffort  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
-m_int     <- glmmTMB(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
-m_season  <- glmmTMB(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID) + (1|Trip_ID), family = poisson, data = data)
-m_offset  <- glmmTMB(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID) + (1|Season) + (1|Trip_ID), family = poisson, data = data)
+m_add     <- glmmTMB(bycatch ~ night + kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+m_int     <- glmmTMB(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+m_season  <- glmmTMB(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID), family = nbinom2, data = data)
+m_offset  <- glmmTMB(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID/Season), family = nbinom2, data = data)
 
 ## 4.1. interaction not estimable by ML (separation) - check whether it is much better than additive model (NO) -------
-summary(m_int)$coefficients$cond       ## night1:kite1 estimate ~ -17, SE in the 1000s
+summary(m_int)$coefficients$cond       ## night1:kite1 estimate ~ -15, SE in the 1000s
 anova(m_add, m_int)                    ## LRT for the interaction
 
 ## try a weakly informative prior to regularise the interaction term without dominating data
-m_int_prior <- glmmTMB(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season) + (1|Trip_ID),
-                        family = poisson, data = data,
+m_int_prior <- glmmTMB(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season),
+                        family = nbinom2, data = data,
                         priors = data.frame(prior = "normal(0,3)", class = "fixef"))
 anova(m_add, m_int_prior)                    ## LRT for the interaction - not supported
 ## no evidence that the combination differs from the product of the separate effects -> use additive model
@@ -171,108 +171,90 @@ anova(m_add, m_int_prior)                    ## LRT for the interaction - not su
 ## 4.2. season (4 levels, too few for a random effect -> fixed) -------
 anova(m_add, m_season)
 
-## 4.3. effort as estimated covariate vs fixed offset -------
-## an offset assumes bycatch is exactly proportional to net area x soak time.
-## Because soak time is partly altered by the night treatment, the estimated
-## covariate is the default; the offset model is reported as a sensitivity check.
+## 4.3. should effort be estimated as covariate or fixed offset? -------
+## an offset assumes bycatch is exactly proportional to effort - may not be true because night setting changes that relationship (no bird activity at night)
+## covariate is the default - offset appears to not meet all residual assumptions
 AIC(m_add, m_offset)
 fixef(m_add)$cond["sc_logEffort"] / logEffort_sd   ## slope on log(Effort); 1 = proportional
-
 AIC(m_add, m_int, m_season, m_offset) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
+res_offset <- simulateResiduals(m_offset, n = 1000, seed = 1234)
+plotResiduals(res_offset, form = data$sc_logEffort)
 
 
+# 5.    FINAL MODEL CHOSEN FOR BYCATCH: NB2 with additive effects - FULL VALIDATION -------------------------------
 
-# 5.    FINAL MODEL AND VALIDATION -------------------------------
+summary(m_add)
 
-m_final <- m_add
-summary(m_final)
-
-## 5.1. residual diagnostics -------
-res_final <- simulateResiduals(m_final, n = 1000, seed = 1234)
+## 5.1. residual diagnostics to check whether assumptions are met -------
+res_final <- simulateResiduals(m_add, n = 1000, seed = 1234)
 plot(res_final)
 testDispersion(res_final)
 testZeroInflation(res_final)
 testOutliers(res_final, type = "bootstrap")
 plotResiduals(res_final, form = data$treatment)    ## residuals by treatment
 plotResiduals(res_final, form = data$Season)       ## no residual season pattern?
-plotResiduals(res_final, form = data$sc_logEffort)
 
-## temporal autocorrelation within seasons (aggregated by trip)
-res_trip <- recalculateResiduals(res_final, group = data$Trip_ID)
-trip_month <- tapply(data$Month, data$Trip_ID, function(x) x[1])
-plotResiduals(res_trip, form = factor(trip_month))
+plotResiduals(res_final, form = data$CAPT_ID)
 
-jpeg("output/GLMM_final_model_DHARMa.jpg", width = 1100, height = 550)
+
+jpeg("output/GLMM_bycatch_model_assumption_checks.jpg", width = 1100, height = 550)
 plot(res_final)
 dev.off()
 
 ## 5.2. random-effect variance (how clustered is bycatch among trips?) -------
-VarCorr(m_final)
-performance::icc(m_final)   ## may warn for NB models - interpret with care
+VarCorr(m_add)
+performance::icc(m_add)   ## may warn for NB models - interpret with care
 
 
 
 # 6.    EFFECT SIZES: PERCENT REDUCTION IN BYCATCH -------------------------------
 ## exp(beta) = multiplicative change in expected bycatch for a given trip;
 ## % reduction = (1 - exp(beta)) * 100. Combined effect = exp(b_night + b_kite).
-
-effect_table <- function(m, model_name) {
-  b <- fixef(m)$cond
-  V <- vcov(m)$cond
-  L <- rbind(kite       = as.numeric(names(b) == "kite1"),
+b <- fixef(m_add)$cond
+V <- vcov(m_add)$cond
+L <- rbind(kite       = as.numeric(names(b) == "kite1"),
              night      = as.numeric(names(b) == "night1"),
              night_kite = as.numeric(names(b) %in% c("kite1","night1")))
-  est <- drop(L %*% b)
-  se  <- sqrt(diag(L %*% V %*% t(L)))
-  data.frame(model = model_name,
-             effect = rownames(L),
-             rate_ratio = exp(est),
-             rr_lcl = exp(est - 1.96 * se),
-             rr_ucl = exp(est + 1.96 * se),
+est <- drop(L %*% b)
+se  <- sqrt(diag(L %*% V %*% t(L)))
+EFFECTS <- data.frame(model = "NB2_GLMM",
+           effect = rownames(L),
+           rate_ratio = exp(est),
+           rr_lcl = exp(est - 1.96 * se),
+           rr_ucl = exp(est + 1.96 * se),
                       p_value = 2 * pnorm(-abs(est / se)),
-             row.names = NULL) %>%
+           row.names = NULL) %>%
     mutate(pct_reduction = (1 - rate_ratio) * 100,
            pct_red_lcl   = (1 - rr_ucl) * 100,
            pct_red_ucl   = (1 - rr_lcl) * 100)
-}
 
-EFFECTS <- effect_table(m_final, paste(best_family, "GLMM"))
 EFFECTS
 
-## profile-likelihood CIs as a check on the Wald intervals (slower)
-exp(confint(m_final, parm = c("night1","kite1"), method = "profile"))
 
 
 
-# 7.    PREDICTED BYCATCH PER SET -------------------------------
-## Two kinds of prediction - they answer different questions:
-##  (a) CONDITIONAL: expected bycatch for a 'typical' trip (trip RE = 0) at mean effort.
-##      Because bycatch is heavily concentrated in a few trips (large RE variance),
-##      this is much lower than the raw mean - it is NOT comparable to raw means.
-##  (b) AVERAGE (counterfactual): every observed set is predicted under each treatment,
-##      including its own trip RE, and averaged. This is comparable to the raw means
-##      and to the bootstrap estimates in LTU_bycatch_analysis_bootstrap_comparison.R.
 
-## 7.1. conditional predictions -------
-PRED_COND <- emmeans(m_final, ~ night + kite, type = "response",
-                     at = list(sc_logEffort = 0)) %>%
-  as.data.frame()
-PRED_COND
+# 7.    PREDICTED BYCATCH PER TREATMENT -------------------------------
+##      every observed set is predicted under each treatment, including its own captain and season
+## This is comparable to the bootstrap estimates in LTU_bycatch_analysis_bootstrap_comparison.R
 
-## 7.2. average counterfactual predictions -------
+## 7.1. create fake dataset where each set is assigned to all treatments -------
 newdat_cf <- map_dfr(levels(data$treatment), function(tr) {
   data %>% mutate(night = factor(if_else(tr %in% c("night","night_kite"), "1", "0"), levels = c("0","1")),
                   kite  = factor(if_else(tr %in% c("kite","night_kite"),  "1", "0"), levels = c("0","1")),
                   cf_treatment = tr)
 })
-## CIs by simulating fixed effects from their sampling distribution (keeps all
-## predictions positive, unlike delta-method CIs on the response scale)
-beta_hat <- fixef(m_final)$cond
+
+## 7.2. average counterfactual predictions -------
+## calculate CIs by simulating fixed effects from their sampling distribution (keeps all predictions positive, unlike delta-method CIs on the response scale)
+## these CIs propagate fixed-effect uncertainty - would need to resample trips to also account for trip-level uncertainty
+
+beta_hat <- fixef(m_add)$cond
 X_cf     <- model.matrix(~ night + kite + sc_logEffort, data = newdat_cf)
-re_part  <- predict(m_final, newdata = newdat_cf, type = "link", re.form = NULL) -
-            drop(X_cf %*% beta_hat)                         ## each set's trip RE
+re_part  <- predict(m_add, newdata = newdat_cf, type = "link", re.form = NULL) -
+            drop(X_cf %*% beta_hat)                         ## each sets captain and season random effect
 set.seed(1234)
-beta_sim <- MASS::mvrnorm(4000, mu = beta_hat, Sigma = vcov(m_final)$cond)
+beta_sim <- MASS::mvrnorm(4000, mu = beta_hat, Sigma = vcov(m_add)$cond)
 mu_sim   <- exp(X_cf %*% t(beta_sim) + re_part)              ## sets x simulations
 avg_sim  <- apply(mu_sim, 2, function(x) tapply(x, newdat_cf$cf_treatment, mean))
 
@@ -285,76 +267,182 @@ PRED_AVG <- data.frame(treatment = rownames(avg_sim),
             by = "treatment")
 rownames(PRED_AVG) <- NULL
 PRED_AVG
-## NB: these CIs propagate fixed-effect uncertainty only (trip REs held at their
-## estimates). For full uncertainty use a parametric bootstrap (simulate + refit)
-## or resample whole trips, as in LTU_bycatch_analysis_bootstrap_comparison.R.
-
-fwrite(EFFECTS,  "output/GLMM_effect_sizes.csv")
-fwrite(PRED_AVG, "output/GLMM_predicted_bycatch_per_set.csv")
 
 
-
-# 8.    SENSITIVITY: ARE CONCLUSIONS ROBUST TO MODEL CHOICES? -------------------------------
-## compare kite / night / combined effects across distributions and specifications
-
-SENS <- bind_rows(
-  effect_table(m_final,                    paste(best_family, "GLMM (final)")),
-  effect_table(candidates$Poisson,         "Poisson GLMM"),
-  effect_table(candidates$NB2,             "NB2 GLMM"),
-  effect_table(candidates$NB2_GLM_noRE,    "NB2 GLM (no trip RE)"),
-  effect_table(m_offset,                   paste(best_family, "GLMM, effort offset")),
-  effect_table(m_season,                   paste(best_family, "GLMM + season")),
-  effect_table(m_int_prior,                paste(best_family, "GLMM, interaction + N(0,3) prior"))
-) %>%
-  ## the interaction model's 'night_kite' row omits the interaction term - drop it
-  filter(!(grepl("interaction", model) & effect == "night_kite"))
-rownames(SENS) <- NULL
-SENS
-fwrite(SENS, "output/GLMM_sensitivity_effects.csv")
+# ## 7.3. PLOT percent reduction in bycatch relative to control -------
+# ggplot(EFFECTS, aes(x = factor(effect, levels = c("kite","night","night_kite")),
+#                     y = pct_reduction)) +
+#   geom_hline(yintercept = 0, linetype = "dashed") +
+#   geom_point(size = 3) +
+#   geom_errorbar(aes(ymin = pct_red_lcl, ymax = pct_red_ucl), width = 0.15) +
+#   scale_y_continuous(limits = c(NA, 100)) +
+#   labs(x = "Mitigation measure", y = "Reduction in bycatch rate (%)") +
+#   theme(panel.background=element_rect(fill="white", colour="black"),
+#                     axis.text.x=element_text(size=14, color="black"),
+#                     axis.text.y=element_text(size=14, color="black"),
+#                     axis.title=element_text(size=18),
+#                     axis.title.y=element_text(margin=margin(0,15,0,0)),
+#                     axis.title.x=element_text(margin=margin(15,0,0,0)),
+#                     strip.text=element_text(size=16, color="black"),
+#                     strip.background=element_rect(fill="white", colour="black"),
+#                     panel.grid.major = element_blank(),
+#                     panel.grid.minor = element_blank())
+# ggsave("output/GLMM_percent_reduction.jpg", width = 8, height = 6)
 
 
 
-# 9.    PLOTS -------------------------------
+# ## 7.4. PLOT predicted vs raw mean bycatch per set -------
+# ggplot(PRED_AVG, aes(x = treatment)) +
+#   geom_point(aes(y = mean), size = 3) +
+#   geom_errorbar(aes(ymin = lcl, ymax = ucl), width = 0.15) +
+#   geom_point(aes(y = raw_mean), shape = 4, size = 3, colour = "red") +
+#   labs(x = "Bycatch mitigation measure", y = "Mean seabird bycatch per average set") +
+#   theme(panel.background=element_rect(fill="white", colour="black"),
+#                     axis.text.x=element_text(size=14, color="black"),
+#                     axis.text.y=element_text(size=14, color="black"),
+#                     axis.title=element_text(size=18),
+#                     axis.title.y=element_text(margin=margin(0,15,0,0)),
+#                     axis.title.x=element_text(margin=margin(15,0,0,0)),
+#                     strip.text=element_text(size=16, color="black"),
+#                     strip.background=element_rect(fill="white", colour="black"),
+#                     panel.grid.major = element_blank(),
+#                     panel.grid.minor = element_blank())
+# ggsave("output/GLMM_predicted_bycatch.jpg", width = 8, height = 6)
 
-plot_theme <- theme(panel.background=element_rect(fill="white", colour="black"),
-                    axis.text.x=element_text(size=14, color="black"),
-                    axis.text.y=element_text(size=14, color="black"),
-                    axis.title=element_text(size=18),
-                    axis.title.y=element_text(margin=margin(0,15,0,0)),
-                    axis.title.x=element_text(margin=margin(15,0,0,0)),
-                    strip.text=element_text(size=16, color="black"),
-                    strip.background=element_rect(fill="white", colour="black"),
-                    panel.grid.major = element_blank(),
-                    panel.grid.minor = element_blank())
 
-## 9.1. percent reduction relative to control -------
-ggplot(EFFECTS, aes(x = factor(effect, levels = c("kite","night","night_kite")),
-                    y = pct_reduction)) +
-  geom_hline(yintercept = 0, linetype = "dashed") +
-  geom_point(size = 3) +
-  geom_errorbar(aes(ymin = pct_red_lcl, ymax = pct_red_ucl), width = 0.15) +
-  scale_y_continuous(limits = c(NA, 100)) +
-  labs(x = "Mitigation measure", y = "Reduction in bycatch rate (%)") +
-  plot_theme
-ggsave("output/GLMM_percent_reduction.jpg", width = 8, height = 6)
 
-## 9.2. sensitivity of effect sizes across model choices -------
-ggplot(SENS, aes(x = model, y = rate_ratio)) +
-  geom_hline(yintercept = 1, linetype = "dashed") +
-  geom_point(size = 2.5) +
-  geom_errorbar(aes(ymin = rr_lcl, ymax = rr_ucl), width = 0.2) +
-  scale_y_log10() +
-  coord_flip() +
-  facet_wrap(~ effect) +
-  labs(x = "", y = "Rate ratio relative to control (log scale)") +
-  plot_theme
-ggsave("output/GLMM_sensitivity_effects.jpg", width = 13, height = 6)
 
-## 9.3. predicted vs raw mean bycatch per set -------
-ggplot(PRED_AVG, aes(x = treatment)) +
-  geom_point(aes(y = mean), size = 3) +
-  geom_errorbar(aes(ymin = lcl, ymax = ucl), width = 0.15) +
-  geom_point(aes(y = raw_mean), shape = 4, size = 3, colour = "red") +
-  labs(x = "Treatment", y = "Mean bycatch per set\n(points = GLMM, red x = raw mean)") +
-  plot_theme
-ggsave("output/GLMM_predicted_bycatch.jpg", width = 8, height = 6)
+# 8.    SIMILAR MODEL FOR FISH CATCH  -------------------------------
+# catch is the sum of the mass of caught fish - not an integer but a decimal value in kg
+# far fewer 0s than in bycatch, but some 0s do occur
+hist(data$catch)
+summary(data$catch)
+table(data$catch)
+
+
+## 8.1. selecting the proper error distribution and checking model residuals -------
+f_base_fish <- catch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season)
+candidates_fish <- list(
+  Poisson       = glmmTMB(f_base_fish, family = poisson,  data = data),
+  #Gamma           = glmmTMB(f_base_fish, ziformula = ~1, family = ziGamma,  data = data),   ## zero-inflated gamma, as gamma allows no zeros
+  Tweedie = glmmTMB(f_base_fish, family = tweedie, data = data)  ##  first choice for fisheries catch handles exact zeros and positive skewed values in one model
+)
+
+DIST_TABLE_FISH <- imap_dfr(candidates_fish, diagnose) %>%
+  mutate(dAIC = AIC - min(AIC),
+         passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
+  arrange(AIC)
+DIST_TABLE_FISH
+
+
+m_add_fish     <- glmmTMB(catch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
+m_int_fish     <- glmmTMB(catch ~ night * kite + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
+AIC(m_add_fish, m_int_fish) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
+
+res_final_fish <- simulateResiduals(m_add_fish, n = 1000, seed = 1234)
+plot(res_final_fish)
+testDispersion(res_final_fish)
+testZeroInflation(res_final_fish)
+testOutliers(res_final_fish, type = "bootstrap")
+plotResiduals(res_final_fish, form = data$treatment)    ## residuals by treatment
+
+VarCorr(m_add_fish)
+performance::icc(m_add_fish)
+
+
+
+## 8.2.    EFFECT SIZES: PERCENT REDUCTION IN FISH CATCH -------------------------------
+b <- fixef(m_add_fish)$cond
+V <- vcov(m_add_fish)$cond
+L <- rbind(kite       = as.numeric(names(b) == "kite1"),
+             night      = as.numeric(names(b) == "night1"),
+             night_kite = as.numeric(names(b) %in% c("kite1","night1")))
+est <- drop(L %*% b)
+se  <- sqrt(diag(L %*% V %*% t(L)))
+EFFECTS_FISH <- data.frame(model = "Tweedie_GLMM",
+           effect = rownames(L),
+           rate_ratio = exp(est),
+           rr_lcl = exp(est - 1.96 * se),
+           rr_ucl = exp(est + 1.96 * se),
+                      p_value = 2 * pnorm(-abs(est / se)),
+           row.names = NULL) %>%
+    mutate(pct_reduction = (1 - rate_ratio) * 100,
+           pct_red_lcl   = (1 - rr_ucl) * 100,
+           pct_red_ucl   = (1 - rr_lcl) * 100)
+
+EFFECTS_FISH
+
+
+## 8.3.    PREDICTED BYCATCH PER TREATMENT -------------------------------
+## calculate CIs by simulating fixed effects from their sampling distribution 
+
+beta_hat <- fixef(m_add_fish)$cond
+X_cf     <- model.matrix(~ night + kite + sc_logEffort, data = newdat_cf)
+re_part  <- predict(m_add_fish, newdata = newdat_cf, type = "link", re.form = NULL) -
+            drop(X_cf %*% beta_hat)                         ## each sets captain and season random effect
+set.seed(1234)
+beta_sim <- MASS::mvrnorm(4000, mu = beta_hat, Sigma = vcov(m_add_fish)$cond)
+mu_sim   <- exp(X_cf %*% t(beta_sim) + re_part)              ## sets x simulations
+avg_sim  <- apply(mu_sim, 2, function(x) tapply(x, newdat_cf$cf_treatment, mean))
+
+PRED_AVG_FISH <- data.frame(treatment = rownames(avg_sim),
+                       mean = tapply(exp(X_cf %*% beta_hat + re_part), newdat_cf$cf_treatment, mean)[rownames(avg_sim)],
+                       lcl  = apply(avg_sim, 1, quantile, 0.025),
+                       ucl  = apply(avg_sim, 1, quantile, 0.975)) %>%
+  left_join(data %>% group_by(treatment) %>% summarise(raw_mean = mean(catch), n = n()) %>%
+              mutate(treatment = as.character(treatment)),
+            by = "treatment")
+rownames(PRED_AVG_FISH) <- NULL
+PRED_AVG_FISH
+
+
+
+# 9.    COMBINE SEABIRD AND BIRD BYCATCH DATA AND CREATE TABLES 3 and FIG 2  -------------------------------
+
+## 9.1. MANUSCRIPT OUTPUT TABLE
+
+TABLE3<-bind_rows(PRED_AVG, PRED_AVG_FISH) %>%
+  mutate(Type=c(rep("Seabird bycatch",4),rep("Fish catch",4))) %>%
+  mutate(catch=paste(round(mean,2)," (",round(lcl,2)," - ",round(ucl,2),")", sep="")) %>%
+  select(Type,treatment,n,catch) %>%
+  spread(key=Type,value=catch)
+write.table(TABLE3, sep="\t", "clipboard")
+kableExtra::kable(TABLE3)
+
+
+## 9.2. PLOT predicted PERCENTAGE CHANGE FOR FISH AND SEABIRDS ###
+
+
+bind_rows(EFFECTS, EFFECTS_FISH) %>% 
+  mutate(Type=c(rep("Seabird bycatch",3),rep("Fish catch",3))) %>%
+  mutate(treatment=ifelse(effect=="night_kite","night + kite", effect)) %>%
+  ggplot(aes(y=`pct_reduction`, x=treatment, col=Type)) +
+  geom_point(size=3)+
+  geom_errorbar(aes(ymin=`pct_red_lcl`, ymax=`pct_red_ucl`), width=.07, linewidth=1)+
+  facet_wrap(~Type, ncol=1,scales="fixed",strip.position = "left") +
+  geom_hline(aes(yintercept=0), linetype='dashed', col="grey", linewidth=1) +
+  xlab("") +
+  ylab("Reduction compared to control nets (%)") +
+  theme(panel.background=element_rect(fill="white", colour="black"), 
+        axis.text=element_text(size=14, color="black"), 
+        axis.title=element_text(size=18),
+        axis.text.y.right = element_blank(),
+        strip.text=element_text(size=18, color="black"),
+        title=element_text(size=16),
+        legend.position="none",
+        strip.background = element_blank(),
+        strip.placement = "outside",
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(), 
+        panel.border = element_blank())
+
+ggsave("output/FIGURE2.jpg", width=11, height=9)
+
+
+## 9.3. SAVE PREDICTED EFFECTS OUTPUT TABLES
+
+out<-bind_rows(EFFECTS, EFFECTS_FISH) %>% 
+  mutate(Type=c(rep("Seabird bycatch",3),rep("Fish catch",3))) 
+
+fwrite(TABLE3,  "output/GLMM_predicted_catch_per_treatment.csv")
+fwrite(out, "output/GLMM_catch_reduction_effect_sizes_per_treatment.csv")
