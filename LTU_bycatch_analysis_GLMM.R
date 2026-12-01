@@ -210,6 +210,7 @@ performance::icc(m_add)   ## may warn for NB models - interpret with care
 # 6.    EFFECT SIZES: PERCENT REDUCTION IN BYCATCH -------------------------------
 ## exp(beta) = multiplicative change in expected bycatch for a given trip;
 ## % reduction = (1 - exp(beta)) * 100. Combined effect = exp(b_night + b_kite).
+## uses the fact that control is baseline of fixed effect, so the difference to the control is the effective reduction
 b <- fixef(m_add)$cond
 V <- vcov(m_add)$cond
 L <- rbind(kite       = as.numeric(names(b) == "kite1"),
@@ -375,6 +376,17 @@ EFFECTS_FISH
 
 ## 8.3.    PREDICTED BYCATCH PER TREATMENT -------------------------------
 ## calculate CIs by simulating fixed effects from their sampling distribution 
+
+## adjusting effort of fake dataset because nights will always have lower effort -------
+month_night_dur<-data %>% filter(night==1) %>% group_by(Month) %>% summarise(dur=mean(Hours_deployed))
+newdat_cf<-newdat_cf %>%
+  mutate(Hours_deployed=if_else(night==1,
+    min(Hours_deployed,month_night_dur$dur[match(Month,month_night_dur$Month)]),  ## adjust the max duration of night deployments to monthly mean
+    Hours_deployed)) %>%
+  mutate(Effort=Hours_deployed*Total_net_area,
+         logEffort = log(Effort),                     ## for offset sensitivity analysis
+         sc_logEffort = as.numeric(scale(log(Effort)))) ## centred & scaled covariate of effort to help with numerical integration) %>%
+
 
 beta_hat <- fixef(m_add_fish)$cond
 X_cf     <- model.matrix(~ night + kite + sc_logEffort, data = newdat_cf)
