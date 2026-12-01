@@ -544,7 +544,7 @@ SCEN_DIFFS %>%
         panel.grid.minor = element_blank(), 
         panel.border = element_blank())
 
-ggsave("output/Figure6.jpg", width=11, height=9)
+ggsave("output/FIGURE3.jpg", width=11, height=9)
 
 
 
@@ -628,7 +628,7 @@ SCEN_DIFFS %>%
         panel.grid.minor = element_blank(), 
         panel.border = element_blank())
 
-ggsave("output/Figure7.jpg", width=11, height=9)
+ggsave("output/FIGURE4.jpg", width=11, height=9)
 
 
 

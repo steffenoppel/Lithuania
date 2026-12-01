@@ -454,7 +454,7 @@ for(m in 1:length(spec_mod_list)){
            pct_red_lcl   = (1 - rr_ucl) * 100,
            pct_red_ucl   = (1 - rr_lcl) * 100) %>%
     bind_rows(SPEC_EFFECTS)
-  rm(EFFECTS,est,se,L,V,b)
+  rm(est,se,L,V,b)
 
 }
 SPEC_EFFECTS
