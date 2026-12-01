@@ -218,7 +218,7 @@ L <- rbind(kite       = as.numeric(names(b) == "kite1"),
              night_kite = as.numeric(names(b) %in% c("kite1","night1")))
 est <- drop(L %*% b)
 se  <- sqrt(diag(L %*% V %*% t(L)))
-EFFECTS <- data.frame(model = "NB2_GLMM",
+EFFECTS <- data.frame(Type = "Seabird bycatch",
            effect = rownames(L),
            rate_ratio = exp(est),
            rr_lcl = exp(est - 1.96 * se),
@@ -279,31 +279,33 @@ summary(data$catch)
 table(data$catch)
 
 
-## 8.1. selecting the proper error distribution and checking model residuals -------
-f_base_fish <- catch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season)
-candidates_fish <- list(
-  Poisson       = glmmTMB(f_base_fish, family = poisson,  data = data),
-  #Gamma           = glmmTMB(f_base_fish, ziformula = ~1, family = ziGamma,  data = data),   ## zero-inflated gamma, as gamma allows no zeros
-  Tweedie = glmmTMB(f_base_fish, family = tweedie, data = data)  ##  first choice for fisheries catch handles exact zeros and positive skewed values in one model
-)
+# ## 8.1. selecting the proper error distribution and checking model residuals -------
+# f_base_fish <- catch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season)
+# candidates_fish <- list(
+#   Poisson       = glmmTMB(f_base_fish, family = poisson,  data = data),
+#   #Gamma           = glmmTMB(f_base_fish, ziformula = ~1, family = ziGamma,  data = data),   ## zero-inflated gamma, as gamma allows no zeros
+#   Tweedie = glmmTMB(f_base_fish, family = tweedie, data = data)  ##  first choice for fisheries catch handles exact zeros and positive skewed values in one model
+# )
 
-DIST_TABLE_FISH <- imap_dfr(candidates_fish, diagnose) %>%
-  mutate(dAIC = AIC - min(AIC),
-         passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
-  arrange(AIC)
-DIST_TABLE_FISH
+# DIST_TABLE_FISH <- imap_dfr(candidates_fish, diagnose) %>%
+#   mutate(dAIC = AIC - min(AIC),
+#          passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
+#   arrange(AIC)
+# DIST_TABLE_FISH
 
 
 m_add_fish     <- glmmTMB(catch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
-m_int_fish     <- glmmTMB(catch ~ night * kite + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
-AIC(m_add_fish, m_int_fish) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
+m_null_fish     <- glmmTMB(catch ~ 1 + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
+anova(m_add_fish, m_null_fish)
+# m_int_fish     <- glmmTMB(catch ~ night * kite + sc_logEffort + (1|CAPT_ID/Season), family = tweedie, data = data)
+# AIC(m_add_fish, m_int_fish) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
 
-res_final_fish <- simulateResiduals(m_add_fish, n = 1000, seed = 1234)
-plot(res_final_fish)
-testDispersion(res_final_fish)
-testZeroInflation(res_final_fish)
-testOutliers(res_final_fish, type = "bootstrap")
-plotResiduals(res_final_fish, form = data$treatment)    ## residuals by treatment
+# res_final_fish <- simulateResiduals(m_add_fish, n = 1000, seed = 1234)
+# plot(res_final_fish)
+# testDispersion(res_final_fish)
+# testZeroInflation(res_final_fish)
+# testOutliers(res_final_fish, type = "bootstrap")
+# plotResiduals(res_final_fish, form = data$treatment)    ## residuals by treatment
 
 VarCorr(m_add_fish)
 performance::icc(m_add_fish)
@@ -318,7 +320,7 @@ L <- rbind(kite       = as.numeric(names(b) == "kite1"),
              night_kite = as.numeric(names(b) %in% c("kite1","night1")))
 est <- drop(L %*% b)
 se  <- sqrt(diag(L %*% V %*% t(L)))
-EFFECTS_FISH <- data.frame(model = "Tweedie_GLMM",
+EFFECTS_FISH <- data.frame(Type = "Fish catch",
            effect = rownames(L),
            rate_ratio = exp(est),
            rr_lcl = exp(est - 1.96 * se),
@@ -379,12 +381,14 @@ TABLE3<-bind_rows(PRED_AVG, PRED_AVG_FISH) %>%
 write.table(TABLE3, sep="\t", "clipboard")
 kableExtra::kable(TABLE3)
 
+fwrite(TABLE3,  "output/GLMM_predicted_catch_per_treatment.csv")
+
 
 ## 9.2. PLOT predicted PERCENTAGE CHANGE FOR FISH AND SEABIRDS ###
 
 
 bind_rows(EFFECTS, EFFECTS_FISH) %>% 
-  mutate(Type=c(rep("Seabird bycatch",3),rep("Fish catch",3))) %>%
+  #mutate(Type=c(rep("Seabird bycatch",3),rep("Fish catch",3))) %>%
   mutate(treatment=ifelse(effect=="night_kite","night + kite", effect)) %>%
   ggplot(aes(y=`pct_reduction`, x=treatment, col=Type)) +
   geom_point(size=3)+
@@ -409,10 +413,54 @@ bind_rows(EFFECTS, EFFECTS_FISH) %>%
 ggsave("output/FIGURE2.jpg", width=11, height=9)
 
 
-## 9.3. SAVE PREDICTED EFFECTS OUTPUT TABLES
 
-out<-bind_rows(EFFECTS, EFFECTS_FISH) %>% 
-  mutate(Type=c(rep("Seabird bycatch",3),rep("Fish catch",3))) 
 
-fwrite(TABLE3,  "output/GLMM_predicted_catch_per_treatment.csv")
+
+
+# 10.    SPECIES-SPECIFIC BYCATCH REDUCTION FOR DIFFERENT GROUPS -------------------------------
+
+## 10.1. reconstitute data and fit models for each species group --------
+data<-data %>%
+  mutate(corm=CORBPUE*Effort,
+        ltdu=LTBPUE*Effort,
+        duck=SDBPUE*Effort)
+m_corm     <- glmmTMB(corm ~ night + kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+m_ltdu     <- glmmTMB(ltdu ~ night + kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+m_duck     <- glmmTMB(duck ~ night + kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+spec_mod_list<-list(CORM=m_corm,LTDU=m_ltdu,DUCK=m_duck)
+
+## 10.2. calculate p-values and effect sizes --------
+anova(m_corm,m_null)
+anova(m_ltdu,m_null)
+anova(m_duck,m_null)
+
+SPEC_EFFECTS<-tibble()
+for(m in 1:length(spec_mod_list)){ 
+  b <- fixef(spec_mod_list[[m]])$cond
+  V <- vcov(spec_mod_list[[m]])$cond
+  L <- rbind(kite       = as.numeric(names(b) == "kite1"),
+             night      = as.numeric(names(b) == "night1"),
+             night_kite = as.numeric(names(b) %in% c("kite1","night1")))
+  est <- drop(L %*% b)
+  se  <- sqrt(diag(L %*% V %*% t(L)))
+  SPEC_EFFECTS<-data.frame(Type = names(spec_mod_list)[m],
+           effect = rownames(L),
+           rate_ratio = exp(est),
+           rr_lcl = exp(est - 1.96 * se),
+           rr_ucl = exp(est + 1.96 * se),
+                      p_value = 2 * pnorm(-abs(est / se)),
+           row.names = NULL) %>%
+    mutate(pct_reduction = (1 - rate_ratio) * 100,
+           pct_red_lcl   = (1 - rr_ucl) * 100,
+           pct_red_ucl   = (1 - rr_lcl) * 100) %>%
+    bind_rows(SPEC_EFFECTS)
+  rm(EFFECTS,est,se,L,V,b)
+
+}
+SPEC_EFFECTS
+
+
+## 10.3. SAVE REDUCTION EFFECTS OUTPUT TABLE
+
+out<-bind_rows(EFFECTS, EFFECTS_FISH, SPEC_EFFECTS) 
 fwrite(out, "output/GLMM_catch_reduction_effect_sizes_per_treatment.csv")
