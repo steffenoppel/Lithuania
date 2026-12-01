@@ -17,9 +17,6 @@
 
 ## revised analysis based on Julius Morkunas email suggestion (7 Oct 2024): create matrix of sunset and sunrise time diffs
 
-### TODO:
-# summarise diff in bycatch for seaducks, LTDU and cormorant
-
 ### Load libraries
 library(ggplot2)
 library(data.table)

@@ -5,14 +5,12 @@
 
 ## testing whether kites and night fishing reduce seabird bycatch and affect fish catch
 ## error distribution chosen from the data to fit a GLMM with captain and season as random effects to account for repeated measurements
-## Trip_ID as random intercept does not work with night fishing because trips can not include night and other sets
 ## KNOWN DATA ISSUE: no bycatch was recorded in any of the 48 sets that were both night AND kite.  A night*kite interaction is therefore not estimable by maximum likelihood
 ## test the interaction by likelihood ratio, then fit it with a weakly informative normal(0, 3) prior on fixed effects as a penalised check, and use the additive model (night + kite) for inference
 
 # The script compares Poisson, NB2, NB1, zero-inflated Poisson, zero-inflated NB2, hurdle NB2 and a Poisson-lognormal model, all with captain and season random effects.
 # Assumptions are checked with DHARMa to test for dispersion and uniformity
-# With a random Trip_ID effect, the zero-inflated and hurdle models are not needed
-# Narrower confidence intervals than the bootstrap: the intervals on the predicted means only include uncertainty in the fixed effects
+# EXPLORATORY CODE is commented out
 
 
 ### Load libraries
@@ -70,7 +68,8 @@ table(data$Season, data$treatment) ## all treatments occurred in all seasons
 
 
 ## 2.2. checking where bycatch occurs by treatment -------
-# raw data summary shows massive difference in mean bycatch per set - now we need to show that statistically
+# raw data summary shows massive difference in mean bycatch per set
+# report numbers in manuscript
 data %>%
   group_by(treatment) %>%
   summarise(n_sets = n(),
@@ -88,64 +87,63 @@ data %>%
 tapply(data$bycatch, data$CAPT_ID, sum)
 
 
+# # 3.    SELECT ERROR DISTRIBUTION -------------------------------
+# EXPLORATORY CODE COMMENTED OUT TO RUN FINAL MODELS AND REPRODUCE RESULTS
+# ## All candidate models share the same fixed effects (additive treatment effects + effort) and captain and season random intercepts, so only the error distribution differs.
+# ## Fixed-effect structure is selected in Section 4 with the most supported distribution
+
+# f_base <- bycatch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season) #+ (1|Trip_ID)  a random trip effect obviates the need for zero-inflation but leads to overfitting
+
+# candidates <- list(
+#   NB2_GLM_noRE  = glmmTMB(bycatch ~ night + kite + sc_logEffort, family = nbinom2, data = data),  ## reference: no captain random effect
+#   Poisson       = glmmTMB(f_base, family = poisson,  data = data),
+#   NB2           = glmmTMB(f_base, family = nbinom2,  data = data),   ## variance = mu + mu^2/theta
+#   NB1           = glmmTMB(f_base, family = nbinom1,  data = data),   ## variance = mu * (1 + phi)
+#   PoisLogNormal = glmmTMB(f_base, family = poisson, data = data),  ## without trip level random effect
+#   ZIP           = glmmTMB(f_base, ziformula = ~1, family = poisson,  data = data),
+#   ZINB2         = glmmTMB(f_base, ziformula = ~1, family = nbinom2,  data = data),
+#   HurdleNB2     = glmmTMB(f_base, ziformula = ~1, family = truncated_nbinom2, data = data)
+# )
 
 
-# 3.    SELECT ERROR DISTRIBUTION -------------------------------
-## All candidate models share the same fixed effects (additive treatment effects + effort) and captain and season random intercepts, so only the error distribution differs.
-## Fixed-effect structure is selected in Section 4 with the most supported distribution
+# ## 3.1. AIC and simulation-based (DHARMa) residual diagnostics for each candidate -------
+# diagnose <- function(m, name, nsim = 1000) {
+#   res <- simulateResiduals(m, n = nsim, seed = 1234)
+#   zi  <- testZeroInflation(res, plot = FALSE)
+#   data.frame(
+#     model        = name,
+#     df           = attr(logLik(m), "df"),
+#     AIC          = AIC(m),
+#     converged    = m$fit$convergence == 0,
+#     pdHess       = isTRUE(m$sdr$pdHess),
+#     disp_ratio   = unname(testDispersion(res, plot = FALSE)$statistic),
+#     disp_p       = testDispersion(res, plot = FALSE)$p.value,
+#     unif_p       = testUniformity(res, plot = FALSE)$p.value,
+#     zero_ratio   = unname(zi$statistic),   ## observed / simulated zeros
+#     zero_p       = zi$p.value
+#   )
+# }
 
-f_base <- bycatch ~ night + kite + sc_logEffort + (1|CAPT_ID/Season) #+ (1|Trip_ID)  a random trip effect obviates the need for zero-inflation but leads to overfitting
+# DIST_TABLE <- imap_dfr(candidates, diagnose) %>%
+#   mutate(dAIC = AIC - min(AIC),
+#          passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
+#   arrange(AIC)
+# DIST_TABLE
+# fwrite(DIST_TABLE, "output/GLMM_error_distribution_comparison.csv")
 
-candidates <- list(
-  NB2_GLM_noRE  = glmmTMB(bycatch ~ night + kite + sc_logEffort, family = nbinom2, data = data),  ## reference: no captain random effect
-  Poisson       = glmmTMB(f_base, family = poisson,  data = data),
-  NB2           = glmmTMB(f_base, family = nbinom2,  data = data),   ## variance = mu + mu^2/theta
-  NB1           = glmmTMB(f_base, family = nbinom1,  data = data),   ## variance = mu * (1 + phi)
-  PoisLogNormal = glmmTMB(f_base, family = poisson, data = data),  ## without trip level random effect
-  ZIP           = glmmTMB(f_base, ziformula = ~1, family = poisson,  data = data),
-  ZINB2         = glmmTMB(f_base, ziformula = ~1, family = nbinom2,  data = data),
-  HurdleNB2     = glmmTMB(f_base, ziformula = ~1, family = truncated_nbinom2, data = data)
-)
-
-
-## 3.1. AIC and simulation-based (DHARMa) residual diagnostics for each candidate -------
-diagnose <- function(m, name, nsim = 1000) {
-  res <- simulateResiduals(m, n = nsim, seed = 1234)
-  zi  <- testZeroInflation(res, plot = FALSE)
-  data.frame(
-    model        = name,
-    df           = attr(logLik(m), "df"),
-    AIC          = AIC(m),
-    converged    = m$fit$convergence == 0,
-    pdHess       = isTRUE(m$sdr$pdHess),
-    disp_ratio   = unname(testDispersion(res, plot = FALSE)$statistic),
-    disp_p       = testDispersion(res, plot = FALSE)$p.value,
-    unif_p       = testUniformity(res, plot = FALSE)$p.value,
-    zero_ratio   = unname(zi$statistic),   ## observed / simulated zeros
-    zero_p       = zi$p.value
-  )
-}
-
-DIST_TABLE <- imap_dfr(candidates, diagnose) %>%
-  mutate(dAIC = AIC - min(AIC),
-         passes_checks = converged & pdHess & disp_p > 0.05 & unif_p > 0.05) %>%
-  arrange(AIC)
-DIST_TABLE
-fwrite(DIST_TABLE, "output/GLMM_error_distribution_comparison.csv")
-
-## inspect the residuals of the main contenders visually - all pass
-for (nm in unique(c("NB2", "ZINB2", "NB1","NB2_GLM_noRE"))) {
-  plot(simulateResiduals(candidates[[nm]], n = 1000, seed = 1234), title = nm)
-}
+# ## inspect the residuals of the main contenders visually - all pass
+# for (nm in unique(c("NB2", "ZINB2", "NB1","NB2_GLM_noRE"))) {
+#   plot(simulateResiduals(candidates[[nm]], n = 1000, seed = 1234), title = nm)
+# }
 
 
-## 3.2. choose the distribution -------
-## Rule: lowest AIC among models that converged and pass the DHARMa dispersion and uniformity (KS) tests. AIC alone is NOT sufficient here: in exploratory runs
-## Poisson-lognormal model has the lowest AIC, but its trip-level random effect absorbs nearly all variation, i.e. it overfits rather than describes the data better.
+# ## 3.2. choose the distribution -------
+# ## Rule: lowest AIC among models that converged and pass the DHARMa dispersion and uniformity (KS) tests. AIC alone is NOT sufficient here: in exploratory runs
+# ## Poisson-lognormal model has the lowest AIC, but its trip-level random effect absorbs nearly all variation, i.e. it overfits rather than describes the data better.
 
-DIST_TABLE %>%
-  filter(passes_checks, model != "NB2_GLM_noRE") %>%
-  arrange(AIC)
+# DIST_TABLE %>%
+#   filter(passes_checks, model != "NB2_GLM_noRE") %>%
+#   arrange(AIC)
 
 
 
@@ -153,37 +151,39 @@ DIST_TABLE %>%
 # 4.    SELECT FIXED-EFFECT STRUCTURE -------------------------------
 
 m_add     <- glmmTMB(bycatch ~ night + kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
-m_int     <- glmmTMB(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
-m_season  <- glmmTMB(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID), family = nbinom2, data = data)
-m_offset  <- glmmTMB(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+# m_int     <- glmmTMB(bycatch ~ night * kite + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+# m_season  <- glmmTMB(bycatch ~ night + kite + sc_logEffort + Season  + (1|CAPT_ID), family = nbinom2, data = data)
+# m_offset  <- glmmTMB(bycatch ~ night + kite + offset(logEffort)  + (1|CAPT_ID/Season), family = nbinom2, data = data)
+m_null     <- glmmTMB(bycatch ~ 1 + sc_logEffort  + (1|CAPT_ID/Season), family = nbinom2, data = data)
 
-## 4.1. interaction not estimable by ML (separation) - check whether it is much better than additive model (NO) -------
-summary(m_int)$coefficients$cond       ## night1:kite1 estimate ~ -15, SE in the 1000s
-anova(m_add, m_int)                    ## LRT for the interaction
+# ## 4.1. interaction not estimable by ML (separation) - check whether it is much better than additive model (NO) -------
+# summary(m_int)$coefficients$cond       ## night1:kite1 estimate ~ -15, SE in the 1000s
+# anova(m_add, m_int)                    ## LRT for the interaction
 
-## try a weakly informative prior to regularise the interaction term without dominating data
-m_int_prior <- glmmTMB(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season),
-                        family = nbinom2, data = data,
-                        priors = data.frame(prior = "normal(0,3)", class = "fixef"))
-anova(m_add, m_int_prior)                    ## LRT for the interaction - not supported
-## no evidence that the combination differs from the product of the separate effects -> use additive model
+# ## try a weakly informative prior to regularise the interaction term without dominating data
+# m_int_prior <- glmmTMB(bycatch ~ night * kite + sc_logEffort + (1|CAPT_ID) + (1|Season),
+#                         family = nbinom2, data = data,
+#                         priors = data.frame(prior = "normal(0,3)", class = "fixef"))
+# anova(m_add, m_int_prior)                    ## LRT for the interaction - not supported
+# ## no evidence that the combination differs from the product of the separate effects -> use additive model
 
-## 4.2. season (4 levels, too few for a random effect -> fixed) -------
-anova(m_add, m_season)
+# ## 4.2. season (4 levels, too few for a random effect -> fixed) -------
+# anova(m_add, m_season)
 
-## 4.3. should effort be estimated as covariate or fixed offset? -------
-## an offset assumes bycatch is exactly proportional to effort - may not be true because night setting changes that relationship (no bird activity at night)
-## covariate is the default - offset appears to not meet all residual assumptions
-AIC(m_add, m_offset)
-fixef(m_add)$cond["sc_logEffort"] / logEffort_sd   ## slope on log(Effort); 1 = proportional
-AIC(m_add, m_int, m_season, m_offset) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
-res_offset <- simulateResiduals(m_offset, n = 1000, seed = 1234)
-plotResiduals(res_offset, form = data$sc_logEffort)
+# ## 4.3. should effort be estimated as covariate or fixed offset? -------
+# ## an offset assumes bycatch is exactly proportional to effort - may not be true because night setting changes that relationship (no bird activity at night)
+# ## covariate is the default - offset appears to not meet all residual assumptions
+# AIC(m_add, m_offset)
+# fixef(m_add)$cond["sc_logEffort"] / logEffort_sd   ## slope on log(Effort); 1 = proportional
+# AIC(m_add, m_int, m_season, m_offset) %>% mutate(dAIC = AIC - min(AIC)) %>% arrange(AIC)
+# res_offset <- simulateResiduals(m_offset, n = 1000, seed = 1234)
+# plotResiduals(res_offset, form = data$sc_logEffort)
 
 
 # 5.    FINAL MODEL CHOSEN FOR BYCATCH: NB2 with additive effects - FULL VALIDATION -------------------------------
 
 summary(m_add)
+anova(m_add, m_null)
 
 ## 5.1. residual diagnostics to check whether assumptions are met -------
 res_final <- simulateResiduals(m_add, n = 1000, seed = 1234)
@@ -268,48 +268,6 @@ PRED_AVG <- data.frame(treatment = rownames(avg_sim),
             by = "treatment")
 rownames(PRED_AVG) <- NULL
 PRED_AVG
-
-
-# ## 7.3. PLOT percent reduction in bycatch relative to control -------
-# ggplot(EFFECTS, aes(x = factor(effect, levels = c("kite","night","night_kite")),
-#                     y = pct_reduction)) +
-#   geom_hline(yintercept = 0, linetype = "dashed") +
-#   geom_point(size = 3) +
-#   geom_errorbar(aes(ymin = pct_red_lcl, ymax = pct_red_ucl), width = 0.15) +
-#   scale_y_continuous(limits = c(NA, 100)) +
-#   labs(x = "Mitigation measure", y = "Reduction in bycatch rate (%)") +
-#   theme(panel.background=element_rect(fill="white", colour="black"),
-#                     axis.text.x=element_text(size=14, color="black"),
-#                     axis.text.y=element_text(size=14, color="black"),
-#                     axis.title=element_text(size=18),
-#                     axis.title.y=element_text(margin=margin(0,15,0,0)),
-#                     axis.title.x=element_text(margin=margin(15,0,0,0)),
-#                     strip.text=element_text(size=16, color="black"),
-#                     strip.background=element_rect(fill="white", colour="black"),
-#                     panel.grid.major = element_blank(),
-#                     panel.grid.minor = element_blank())
-# ggsave("output/GLMM_percent_reduction.jpg", width = 8, height = 6)
-
-
-
-# ## 7.4. PLOT predicted vs raw mean bycatch per set -------
-# ggplot(PRED_AVG, aes(x = treatment)) +
-#   geom_point(aes(y = mean), size = 3) +
-#   geom_errorbar(aes(ymin = lcl, ymax = ucl), width = 0.15) +
-#   geom_point(aes(y = raw_mean), shape = 4, size = 3, colour = "red") +
-#   labs(x = "Bycatch mitigation measure", y = "Mean seabird bycatch per average set") +
-#   theme(panel.background=element_rect(fill="white", colour="black"),
-#                     axis.text.x=element_text(size=14, color="black"),
-#                     axis.text.y=element_text(size=14, color="black"),
-#                     axis.title=element_text(size=18),
-#                     axis.title.y=element_text(margin=margin(0,15,0,0)),
-#                     axis.title.x=element_text(margin=margin(15,0,0,0)),
-#                     strip.text=element_text(size=16, color="black"),
-#                     strip.background=element_rect(fill="white", colour="black"),
-#                     panel.grid.major = element_blank(),
-#                     panel.grid.minor = element_blank())
-# ggsave("output/GLMM_predicted_bycatch.jpg", width = 8, height = 6)
-
 
 
 
