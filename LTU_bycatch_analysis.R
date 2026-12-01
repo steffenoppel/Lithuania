@@ -231,7 +231,7 @@ DIFF_SUMMARY<-bind_rows(KITE_DIFF_BPUE,NIGHT_DIFF_BPUE,NIGHTKITE_DIFF_BPUE, KITE
 
 ### MANUSCRIPT OUTPUT TABLE
 
-TABLE3<-bind_rows(BPUE_control,BPUE_kite,BPUE_night,BPUE_nightkite,CPUE_control,CPUE_kite,CPUE_night,CPUE_nightkite) %>%
+TABLE_S1<-bind_rows(BPUE_control,BPUE_kite,BPUE_night,BPUE_nightkite,CPUE_control,CPUE_kite,CPUE_night,CPUE_nightkite) %>%
   mutate(Type=c(rep("Seabird bycatch",4),rep("Fish catch",4))) %>%
   mutate(mean=ifelse(Type=="Seabird bycatch",mean*12322.71,mean*670),
          lcl=ifelse(Type=="Seabird bycatch",lcl*12322.71,lcl*670),
@@ -240,7 +240,7 @@ TABLE3<-bind_rows(BPUE_control,BPUE_kite,BPUE_night,BPUE_nightkite,CPUE_control,
   select(Type,treatment,n,catch) %>%
   spread(key=Type,value=catch)
 write.table(TABLE3, sep="\t", "clipboard")
-kableExtra::kable(TABLE3)
+kableExtra::kable(TABLE_S1)
 
 # ### PLOT predicted OUTPUT FOR FISH AND SEABIRDS ###
 # 
@@ -295,7 +295,7 @@ DIFF_SUMMARY %>%
         panel.grid.minor = element_blank(), 
         panel.border = element_blank())
 
-ggsave("output/FIGURE3.jpg", width=11, height=9)
+ggsave("output/FIGURE_S2.jpg", width=11, height=9)
 
 
 
