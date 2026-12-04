@@ -11,11 +11,11 @@
 ## 9 Feb 2024: added a compositional analysis to test whether bycatch depth distribution and effort are significantly different
 ## 9 Feb 2024: added species-specific analyses
 
-## re-run on 30 August 2024 after receiving final data from Rasa Morkune
+## re-run on 30 August 2024 after receiving final data from XXXXX
 
 ## updated on 25 Sept to use updated definition of 'night' (many fisherman were very liberal with that term)
 
-## revised analysis based on Julius Morkunas email suggestion (7 Oct 2024): create matrix of sunset and sunrise time diffs
+## revised analysis based on XXXXX email suggestion (7 Oct 2024): create matrix of sunset and sunrise time diffs
 
 ### Load libraries
 library(ggplot2)
