@@ -1,6 +1,6 @@
 ### ##################################################
 ### LITHUANIA SEABIRD BYCATCH ANALYSIS - DATA PREPARATION
-### written by steffen.oppel@vogelwarte.ch
+### written by XXXXXXXXXXXXXX
 ### ##################################################
 
 ## takes data from .xlsx file and reads in various tables to connect them and calculate CPUE and BPUE
@@ -9,9 +9,9 @@
 
 ## updated on 12 Jan 2024 after receiving new database
 
-## amended on 9 Feb 2024 to include depth and species info (on request of Yann Rouxel)
+## amended on 9 Feb 2024 to include depth and species info (on request of XXXXXXXX)
 
-## updated on 30 August 2024 after receiving final data from Rasa Morkune
+## updated on 30 August 2024 after receiving final data from XXXXXXXXXXX
 
 ## updated on 25 Sept 2025 to include columns of nighttime (with cutoffs of sunset, civil, and nautical twilight)
 
@@ -41,8 +41,8 @@ library(janitor)
 #####
 #####~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~########
 
-try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\RawData"), silent=T)
-try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\RawData"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\RawData"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\RawData"), silent=T)
 
 # Read the data from sheets in Excel file - stripping Lithuanian header in second row
 tripcols <- as.character(read_excel("2019-2024 all trials final table.xlsx", sheet="tbl_trip", n_max = 1, col_names = FALSE))
@@ -187,8 +187,8 @@ analysisdata<-alldata %>%
   left_join(trips[,c(1,12)], by="Trip_ID")   ## add the anonymized captain as ID for random effects
 
 
-try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
-try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
 saveRDS(analysisdata,"data/LIT_bycatch_data_formatted.rds")
 
 

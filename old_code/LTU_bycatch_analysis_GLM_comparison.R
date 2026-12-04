@@ -1,11 +1,13 @@
 ### ##################################################
 ### LITHUANIA SEABIRD BYCATCH ANALYSIS - EVALUATION OF KITES AND NIGHT FISHING
-### written by steffen.oppel@vogelwarte.ch
+### written by XXXXXXXXXXXXXX
 ### ##################################################
 
 ## goal is to examine whether kites and night fishing reduce seabird bycatch
 ## added tests: will GLM meet distribution assumptions?
 ## REVISION IN AUGUST 2026
+
+### THIS SCRIPT HAS BECOME REDUNDANT AFTER THE GLMM WAS INCORPORATED IN THE MANUSCRIPT
 
 ### Load libraries
 library(ggplot2)
@@ -27,8 +29,8 @@ select<-dplyr::select
 
 # 1.    DATA IMPORT AND MANIPULATION -------------------------------
 
-try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
-try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
 
 # Read the data from formatted CSV files (one for each mitigation trial)
 data<-readRDS("data/LIT_bycatch_data_formatted.rds")

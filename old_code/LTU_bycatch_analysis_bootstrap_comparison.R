@@ -1,6 +1,6 @@
 ### ##################################################
 ### LITHUANIA SEABIRD BYCATCH ANALYSIS - EVALUATION OF KITES AND NIGHT FISHING
-### written by steffen.oppel@vogelwarte.ch
+### written by XXXXXXX
 ### ##################################################
 
 ### UPDATED 9 AUG 2026: reviewer demanded BCAboot and NB GLM
@@ -31,8 +31,8 @@ select<-dplyr::select
 #####
 #####~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~########
 
-try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
-try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
 
 # Read the data from formatted CSV files (one for each mitigation trial)
 data<-readRDS("data/LIT_bycatch_data_formatted.rds")

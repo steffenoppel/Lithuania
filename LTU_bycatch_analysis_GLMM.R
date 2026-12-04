@@ -1,6 +1,6 @@
 ### ##################################################
 ### LITHUANIA SEABIRD BYCATCH ANALYSIS - GLMM EVALUATION OF KITES AND NIGHT FISHING
-### written by steffen.oppel@vogelwarte.ch
+### written by XXXXXXXXXXXXXXXXXXX
 ### ##################################################
 
 ## testing whether kites and night fishing reduce seabird bycatch and affect fish catch
@@ -32,8 +32,8 @@ if (!exists("%||%", baseenv())) `%||%` <- function(a, b) if (is.null(a)) b else 
 # 1.    DATA IMPORT AND MANIPULATION -------------------------------
 # data have been prepared in 'LTU_bycatch_data_prep.r', where captains are assigned random numbers to preserve anonymity
 
-try(setwd("C:\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
-try(setwd("C:\\STEFFEN\\OneDrive - THE ROYAL SOCIETY FOR THE PROTECTION OF BIRDS\\STEFFEN\\RSPB\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
+try(setwd(".\\Marine\\Bycatch\\GillnetBycatch\\Analysis\\Lithuania"), silent=T)
 data<-readRDS("data/LIT_bycatch_data_formatted.rds")
 
 ## fix the data to have 4 factor level treatments using the night definition of 2 hrs after sunset definition
